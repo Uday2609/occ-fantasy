@@ -41,8 +41,6 @@ const BUDGET = 1000;
 const ROLE_LIMITS = { BAT: 5, BOWL: 5, AR: 5, WK: 3 };
 const SQUAD_SIZE = 15;
 const TRANSFERS_PER_GW = 4;      // base free transfers each GW
-const TRANSFER_ROLLOVER = 2;     // added next GW if no transfers made
-const MAX_FREE_TRANSFERS = 8;    // rollover cap
 
 // --- CHIPS ---
 // One of each per season, one chip per gameweek.
@@ -71,25 +69,10 @@ function prevGwFor(gw, chips = []) {
   return fhPrev && gw - 2 >= 1 ? gw - 2 : gw - 1;
 }
 
-// Free transfers available in activeGw, from the manager's squads in earlier GWs.
-// rows: [{ gameweek_id, player_id }]. swaps: admin replacements [{ gameweek_id, new_player_id }], not counted as transfers.
-// chips: [{ gameweek_id, chip }]. A Wildcard/Free Hit week keeps the banked number unchanged.
+// Free transfers available in activeGw: always 4, no rollover.
 // Returns null if they had no squad last GW (first squad is free).
-function computeFreeTransfers(rows, activeGw, swaps = [], chips = []) {
-  const byGw = {};
-  rows.forEach(r => { (byGw[r.gameweek_id] = byGw[r.gameweek_id] || new Set()).add(r.player_id); });
-  if (!byGw[activeGw - 1]) return null;
-  let free = TRANSFERS_PER_GW;
-  for (let g = 1; g < activeGw; g++) {
-    const cur = byGw[g], prev = byGw[prevGwFor(g, chips)];
-    if (!cur) continue;
-    if (!prev) { free = TRANSFERS_PER_GW; continue; } // first squad: base allowance next GW
-    if (chips.some(c => c.gameweek_id === g && UNLIMITED_CHIPS.includes(c.chip))) continue; // chip week: banked transfers kept
-    const adminIn = new Set(swaps.filter(x => x.gameweek_id === g).map(x => x.new_player_id));
-    const used = [...cur].filter(p => !prev.has(p) && !adminIn.has(p)).length;
-    free = used === 0 ? Math.min(MAX_FREE_TRANSFERS, free + TRANSFER_ROLLOVER) : TRANSFERS_PER_GW;
-  }
-  return free;
+function computeFreeTransfers(rows, activeGw) {
+  return rows.some(r => r.gameweek_id === activeGw - 1) ? TRANSFERS_PER_GW : null;
 }
 
 // Small chip tag (TC / PB / FH / WC) for leaderboards
@@ -140,7 +123,7 @@ const RULES = [
   { title: "Captain & VC", desc: "Pick a captain (2x points) and vice captain (1.5x) each gameweek. You can change them any time before the deadline, even after saving your squad." },
   { title: "Marquee cap", desc: "Maximum 3 marquee players (priced $100+) per squad." },
   { title: "Saving your squad", desc: "You get one squad save per gameweek and it's final. Once you tap Save Squad, your players are locked until the next gameweek. Only your captain and vice-captain can still be changed." },
-  { title: "Transfers", desc: "GW1 is unlimited, so build your best squad freely. From GW2 onwards, you get 4 free transfers per gameweek. If you make no transfers in a gameweek, you get 2 extra free transfers the next week, up to a maximum of 8. Making any transfer resets you to 4 the following week. Each transfer beyond your free ones costs -10 points from your GW score." },
+  { title: "Transfers", desc: "GW1 is unlimited, so build your best squad freely. From GW2 onwards, you get 4 free transfers per gameweek. Unused transfers don't carry over. Each transfer beyond your free ones costs -10 points from your GW score." },
   { title: "Chips", desc: "You get four chips, each usable once per season, and only one per gameweek. Triple Captain: your captain scores 3x. Player Boost: one player (not C or VC) scores 2x. Free Hit: unlimited transfers for one week, then your squad goes back. Wildcard: unlimited transfers that stick. Chips can only be selected before you save your squad, and a chip is only used when you save. If you leave without saving, it stays available. Once saved, it can't be cancelled. With Triple Captain you can still change your captain until the deadline. With Player Boost, your boosted player is locked in once you save." },
   { title: "Deadlines", desc: "The transfer deadline is 11 AM on match day. Late transfers are not accepted." },
   { title: "Scoring", desc: "Every player in your 15 scores: runs, wickets, catches, and run outs all count." },
